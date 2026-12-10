@@ -41,7 +41,7 @@ CURL := curl -s -X POST $(URL) -H "Content-Type: text/plain"
 # to ClaudeMessageRequest; the host class must exist before extensions compile.
 # This matches the production claude-agent-sdk-smalltalk Makefile exactly.
 ICEBERG_REPO_NAME := (OSEnvironment current at: 'ETHOS_HANDOFF_CHECKOUT_NAME' ifAbsent: [ 'anthropic-sdk-pharo' ])
-LOAD_PACKAGES_EXPR := | dir allPkgs priority sorted lfCount | dir := '$(SRC_DIR)' asFileReference. IceRepository registry detect: [ :r | r name = $(ICEBERG_REPO_NAME) ] ifNone: [ | r | r := IceRepositoryCreator new location: '$(CURDIR)' asFileReference; createRepository. r register. r ]. allPkgs := (dir children select: [ :d | d isDirectory and: [ (d / 'package.st') exists ] ]) collect: [ :d | d basename ]. priority := Dictionary new. priority at: 'PharoKeyring' put: 10. priority at: 'Claude-Messaging-Types' put: 20. priority at: 'Claude-Messaging-Errors' put: 30. priority at: 'Claude-Messaging-Observability' put: 35. priority at: 'Claude-Messaging-Streaming' put: 30. priority at: 'Claude-Messaging-Files' put: 39. priority at: 'Claude-Messaging-MCP' put: 39. priority at: 'Claude-Messaging-Skills' put: 39. priority at: 'Claude-Messaging-Client' put: 40. priority at: 'Claude-Messaging-Tools' put: 42. priority at: 'Claude-Messaging-Examples' put: 43. sorted := allPkgs sorted: [ :a :b | | pa pb | pa := priority at: a ifAbsent: [ (a endsWith: '-Tests') ifTrue: [ 100 ] ifFalse: [ 50 ] ]. pb := priority at: b ifAbsent: [ (b endsWith: '-Tests') ifTrue: [ 100 ] ifFalse: [ 50 ] ]. pa = pb ifTrue: [ a < b ] ifFalse: [ pa < pb ] ]. sorted do: [ :name | | reader version | Transcript show: 'Loading package: ', name; cr. reader := TonelReader on: dir fileName: name. version := reader version. MCPackageLoader installSnapshot: version snapshot ]. lfCount := 0. Smalltalk globals allClasses do: [ :cls | ((cls package name beginsWith: 'Claude') or: [ cls package name beginsWith: 'PharoKeyring' ]) ifTrue: [ (cls methods, cls class methods) do: [ :m | | src | src := m sourceCode. (src includesSubstring: String lf) ifTrue: [ cls compile: (src copyReplaceAll: String lf with: String cr) classified: m protocolName. lfCount := lfCount + 1 ] ] ] ]. 'Loaded ', sorted size printString, ' packages, normalized ', lfCount printString, ' methods'
+LOAD_PACKAGES_EXPR := | dir allPkgs priority sorted lfCount | dir := '$(SRC_DIR)' asFileReference. IceRepository registry detect: [ :r | r name = $(ICEBERG_REPO_NAME) ] ifNone: [ | r | r := IceRepositoryCreator new location: '$(CURDIR)' asFileReference; createRepository. r register. r ]. allPkgs := (dir children select: [ :d | d isDirectory and: [ (d / 'package.st') exists ] ]) collect: [ :d | d basename ]. priority := Dictionary new. priority at: 'PharoKeyring' put: 10. priority at: 'Claude-Messaging-Types' put: 20. priority at: 'Claude-Messaging-Errors' put: 30. priority at: 'Claude-Messaging-Observability' put: 35. priority at: 'Claude-Messaging-Streaming' put: 30. priority at: 'Claude-Messaging-Files' put: 39. priority at: 'Claude-Messaging-MCP' put: 39. priority at: 'Claude-Messaging-Skills' put: 39. priority at: 'Claude-Messaging-Client' put: 40. priority at: 'Claude-Messaging-Tools' put: 42. priority at: 'Claude-Messaging-Examples' put: 43. sorted := allPkgs sorted: [ :a :b | | pa pb | pa := priority at: a ifAbsent: [ (a endsWith: '-Tests') ifTrue: [ 100 ] ifFalse: [ 50 ] ]. pb := priority at: b ifAbsent: [ (b endsWith: '-Tests') ifTrue: [ 100 ] ifFalse: [ 50 ] ]. pa = pb ifTrue: [ a < b ] ifFalse: [ pa < pb ] ]. sorted do: [ :name | | reader version | Transcript show: 'Loading package: ', name; cr. reader := TonelReader on: dir fileName: name. version := reader version. MCPackageLoader updatePackage: (MCPackage named: name) withSnapshot: version snapshot ]. lfCount := 0. Smalltalk globals allClasses do: [ :cls | ((cls package name beginsWith: 'Claude') or: [ cls package name beginsWith: 'PharoKeyring' ]) ifTrue: [ (cls methods, cls class methods) do: [ :m | | src | src := m sourceCode. (src includesSubstring: String lf) ifTrue: [ cls compile: (src copyReplaceAll: String lf with: String cr) classified: m protocolName. lfCount := lfCount + 1 ] ] ] ]. 'Loaded ', sorted size printString, ' packages, normalized ', lfCount printString, ' methods'
 
 # punt-observe-pharo (PuntLog, PuntTelemetry) and its pinned upstreams, loaded
 # from the local clones scripts/fetch-observe makes. Must precede the Tonel
@@ -49,7 +49,7 @@ LOAD_PACKAGES_EXPR := | dir allPkgs priority sorted lfCount | dir := '$(SRC_DIR)
 UPSTREAM_DIR := $(CURDIR)/.tmp/upstream
 LOAD_OBSERVE_EXPR := | local | local := [ :name | 'gitlocal://$(UPSTREAM_DIR)/', name, '/src' ]. Metacello new baseline: 'SQLite3'; repository: (local value: 'sqlite'); load: 'Core'. Metacello new baseline: 'GRPC'; repository: (local value: 'grpc'); load. Metacello new baseline: 'PharoBackwardCompatibility'; repository: (local value: 'compat'); load. Metacello new baseline: 'OpenTelemetry'; repository: (local value: 'otel'); onConflictUseLoaded; load: \#('traces' 'metrics'). Metacello new baseline: 'PuntObserve'; repository: 'tonel://$(UPSTREAM_DIR)/punt-observe/src'; onConflictUseLoaded; load. 'PuntObserve loaded'
 
-.PHONY: setup start stop save rebuild filein eval smoke smoke-image test test-fast test-full test-gates test-handoff-snapshot ensure-image gate-lint gate-check gate-test-fast status lint lint-md drift sync-ref check check-packages check-baseline transcript spec clean clean-image
+.PHONY: setup start stop save rebuild filein eval smoke smoke-image test test-fast test-full test-gates test-handoff-snapshot ensure-image ensure-observe gate-lint gate-check gate-test-fast status lint lint-md drift sync-ref check check-packages check-baseline transcript spec clean clean-image
 
 # ── Setup ──────────────────────────────────────────────
 
@@ -147,11 +147,27 @@ ensure-image:
 	if [ ! -f $(IMAGE) ]; then \
 		echo "FAIL: no Pharo image at $(IMAGE); run 'make setup' first"; exit 1; \
 	fi; \
+	$(MAKE) --no-print-directory ensure-observe || { echo "FAIL: could not load punt-observe-pharo into $(IMAGE)"; exit 1; }; \
 	$(MAKE) --no-print-directory start || { echo "FAIL: could not start the eval server (see $(LOG_FILE))"; exit 1; }; \
 	RESULT=$$($(CURL) -f -d "$(LOAD_PACKAGES_EXPR)") && \
 	printf '%s\n' "$$RESULT" | grep -Eq "^'?Loaded [0-9]+ packages, normalized [0-9]+ methods'?$$" \
 		|| { echo "FAIL: could not file in src/ (reload failed or returned an invalid summary)"; exit 1; }; \
 	$(MAKE) --no-print-directory sync-ref >/dev/null
+
+# An image built before Claude-Messaging-Observability adopted punt-observe-pharo
+# has no PuntLog or PuntTelemetry. Filing src/ into it leaves the Observability
+# classes referring to undeclared globals, which lint and the tests report.
+# Load the pinned punt-observe-pharo into the stopped image (as `make setup`
+# does) when it is missing; an image that has it is left alone.
+OBSERVE_PROBE := (Smalltalk globals includesKey: \#BaselineOfPuntObserve) printString
+ensure-observe:
+	@if $(VM) --headless $(IMAGE) eval "$(OBSERVE_PROBE)" | grep -q true; then exit 0; fi; \
+	echo ">> Loading punt-observe-pharo (PuntLog, PuntTelemetry) into $(IMAGE)..."; \
+	scripts/fetch-observe || exit 1; \
+	$(VM) --headless $(IMAGE) eval --save "$(LOAD_OBSERVE_EXPR)" || exit 1; \
+	$(VM) --headless $(IMAGE) eval "$(OBSERVE_PROBE)" | grep -q true \
+		|| { echo "FAIL: punt-observe-pharo still absent from $(IMAGE) after load"; exit 1; }; \
+	echo "  ok punt-observe-pharo loaded and image saved"
 
 gate-lint: ensure-image
 	@$(MAKE) --no-print-directory lint
