@@ -1,3 +1,4 @@
 agent: claude
-team: engineering
 checks: pharo
+team: engineering
+resolution: repo-only
