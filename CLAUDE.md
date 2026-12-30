@@ -466,7 +466,8 @@ fixes go to `kwb`; `claude` does not edit source.
 
 A person rules in `decide`; the leader records it. The review or critique stage
 needs a handle other than the implementer or author: here `bwk`
-reviews what `kwb` writes.
+checks the types `kwb` writes against the Go SDK wire format. Use `djb` for
+security work and `adb` for infrastructure.
 
 The `review`, `critique` and `demo` stages have one round, so `ethos mission
 advance` refuses them. A complete review or critique passes and closes,
@@ -512,8 +513,11 @@ field.
 
 ### Dispatching a stage
 
-`ethos pipeline start` has already created each stage's mission. Bind it just
-before spawning its worker:
+`ethos pipeline start` has already created each stage's mission. Before the
+`implement` stage starts, put that mission's contract (`ethos mission show
+<stage-mission-id>`) through the spec review above. If it needs changes,
+abandon the mission and dispatch a replacement, as the ethos guide describes.
+Then bind each stage's mission just before spawning its worker:
 
 ```bash
 ethos mission claim <stage-mission-id>
