@@ -261,10 +261,11 @@ and log file.
 
 \section{Agent-Assisted Development}
 
-Development uses ethos mission pipelines to delegate work to specialist
-agents.  The standard pipeline has five stages: design, implement, test,
-review, document.  Each stage produces an artifact that feeds the next
-via \texttt{inputs\_from} dependency wiring.
+Development uses ethos pipelines to delegate work to specialist agents.
+The \texttt{build} pipeline has seven stages: open, implement, review,
+fix, demo, pr, land.  Undecided internals go through the \texttt{design}
+pipeline first.  Each stage feeds the next via \texttt{inputs\_from}
+dependency wiring.
 
 Implementation work is dispatched to a Smalltalk specialist agent (kwb)
 scoped by a mission contract that specifies the write-set (which Tonel

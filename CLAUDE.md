@@ -399,40 +399,80 @@ specialists scoped by ethos mission contracts.
 
 ### Mission pipelines
 
-This project uses ethos mission pipelines for all delegation.
+This project uses ethos pipelines for all delegation.
 Pipelines are multi-stage workflows with typed stages, dependency
 wiring, and template variables. Each stage produces a mission
 contract automatically.
 
-**Available pipelines:**
+**Pipelines this repo uses:**
 
 | Pipeline | Stages | When to use |
 |----------|--------|-------------|
-| `standard` | 5 | Default feature lifecycle: design → implement → test → review → document |
-| `quick` | 2 | Well-understood bugs/tasks: implement → review |
-| `product` | 6 | New features needing product validation |
-| `coe` | 5 | Incident investigation: recurring bugs, data corruption |
-| `formal` | 7 | Complex stateful systems: Z spec before implementation |
-| `docs` | 2 | Documentation-only changes |
-| `coverage` | 3 | Targeted test coverage improvement |
+| `build` | 7 | The change is known (a feature, a bug with a known cause, a test gap): open → implement → review → fix → demo → pr → land |
+| `diagnose` | 8 | Incident investigation, recurring bugs, data corruption: open → investigate → implement → review → fix → demo → pr → land |
+| `design` | 6 | Internals are undecided: design → critique → decide → revise → land → tracker |
+| `conceive` | 7 | New features needing product validation: research → prfaq → critique → decide → revise → land → tracker |
+| `document` | 6 | Documentation-only changes: open → write → review → fix → pr → land |
+
+- **Complex stateful systems** need a Z spec before implementation. Run
+  `design` with the Z spec as its target, then `build`.
+- `build` and `diagnose` have no separate test or document stage. Name the
+  test packages, `CHANGELOG.md` and every affected document in `target`.
+- `design` and `conceive` have no `open` stage. The leader creates the branch
+  before the first worker starts.
+- `ethos pipeline list` shows the other pipelines and when each one fits.
 
 **Choosing a pipeline:**
 
-- T1 work (design ambiguity, multi-layer, security) → `standard` or
-  `product`
-- T2 work (features, clear goal) → `standard`
-- T3 work (bugs, obvious fix) → `quick`
+- T1 work (design ambiguity, multi-layer, security) → `design`, then
+  `build`; when the product idea itself is undecided, `conceive` first
+- T2 work (features, clear goal) → `build`
+- T3 work (bugs, obvious fix) → `build`; when the cause is unknown,
+  `diagnose`
 
-**Instantiating:**
+**Starting a pipeline:**
+
+Use the ethos `pipeline` MCP tool first. The command line is the
+fallback. Replace the ticket and the context with your own:
 
 ```bash
-ethos mission pipeline instantiate standard \
+ethos pipeline start build \
   --leader claude \
   --worker kwb \
   --evaluator djb \
+  --stage-worker open=claude \
+  --stage-worker review=bwk \
+  --stage-worker demo=claude \
+  --stage-worker pr=claude \
+  --stage-worker land=claude \
+  --ticket PL-123 \
+  --budget-minutes 60 \
+  --context "<files to read, rules>" \
   --var feature=beta-header-catalog \
-  --var target='Claude-Messaging-Types Claude-Messaging-Types-Tests'
+  --var target='src/Claude-Messaging-Types src/Claude-Messaging-Types-Tests CHANGELOG.md'
 ```
+
+`build`, `diagnose` and `document` require `--ticket`. Add `--dry-run`
+to check every stage and list them without creating missions.
+
+`--worker` applies to every stage, so give the leader's stages to `claude`:
+
+- `build` and `diagnose`: `open`, `demo`, `pr` and `land`
+- `document`: `open`, `pr` and `land`
+- `design` and `conceive`: `decide`, `land` and `tracker`
+
+In `pr`, `claude` pushes, opens the pull request and answers threads. Code
+fixes go to `kwb`; `claude` does not edit source.
+
+A person rules in `decide`; the leader records it. The review or critique stage
+needs a handle other than the implementer or author: here `bwk`
+checks the types `kwb` writes against the Go SDK wire format. Use `djb` for
+security work and `adb` for infrastructure.
+
+The `review`, `critique` and `demo` stages have one round, so `ethos mission
+advance` refuses them. A complete review or critique passes and closes,
+whatever it found. Review findings go to `fix`. Critique findings go to
+`decide`, then to `revise` where the pipeline has it.
 
 ### Spec review — required before every dispatch
 
@@ -473,10 +513,23 @@ field.
 
 ### Dispatching a stage
 
+`ethos pipeline start` has already created each stage's mission. Before the
+`implement` stage starts, put that mission's contract (`ethos mission show
+<stage-mission-id>`) through the spec review above. If it needs changes,
+abandon the mission and dispatch a replacement, as the ethos guide describes.
+Then bind each stage's mission just before spawning its worker:
+
 ```bash
+ethos mission claim <stage-mission-id>
+```
+
+For one-step work outside a pipeline, create the mission from the approved
+spec file, or from flags:
+
+```bash
+ethos mission create --file .tmp/missions/<ticket>-spec.yaml
 ethos mission dispatch --worker kwb --evaluator djb \
-  --write-set <paths> --criteria <criteria> \
-  --file .tmp/missions/<ticket-id>.yaml
+  --write-set "<paths>" --criteria "<criterion>" --context "<context>"
 ```
 
 Then spawn the worker:
@@ -524,8 +577,11 @@ do; `kwb.md` defines *how* to do it safely in Pharo.
 Run `git diff .claude/agents/kwb.md`. If modified unexpectedly,
 restore from HEAD before dispatching.
 
-**Branch first.** Create the feature branch before creating the
-mission. Iceberg commits to whatever branch is current in the
+**Branch first.** The feature branch must exist and be current in the image
+before any worker that edits files starts. In `build`, `diagnose` and
+`document` the `open` stage creates it. Otherwise the leader creates it before
+starting the pipeline or dispatching the mission.
+Iceberg commits to whatever branch is current in the
 image — if you forget, Kent commits directly to main. No
 exceptions.
 
@@ -563,6 +619,8 @@ enumerate EVERY class of failure before touching code.
 5. **Close or advance.** `ethos mission close <id>` if clean.
    Otherwise `ethos mission reflect <id> --file <path>` with
    findings, then `ethos mission advance <id>` for another round.
+   `review`, `critique` and `demo` stages have one round: close a
+   complete one, and its findings go to the next stage.
 
 ## Pharo Values
 
